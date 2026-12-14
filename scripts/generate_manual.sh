@@ -79,6 +79,14 @@ echo '```'
 
 echo 'Internally these variables are implemented using an auto-generated [regular expression](#regular-expression).  If a regular expression is manually specified this will override the auto-generated one.'
 
+echo 'Each numbered variable also has path forms, named like the GNU Parallel replacement strings: `{1.}` removes the extension of the last path component, `{1/}` is the basename, `{1//}` is the directory part, and `{1/.}` is the basename without its extension.  For `{0}` the number can be omitted: `{.}`, `{/}`, `{//}`, `{/.}`.  These also work with a manually specified [regular expression](#regular-expression).  For example:
+'
+
+echo '```
+$ rust-parallel -k echo {} {.} {/} {//} {/.} ::: dir/file.tar.gz other/notes.txt'
+$RUST_PARALLEL -k echo {} {.} {/} {//} {/.} ::: dir/file.tar.gz other/notes.txt
+echo '```'
+
 echo '## Commands from stdin
 
 Run complete commands from stdin.
