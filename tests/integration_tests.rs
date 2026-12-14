@@ -367,6 +367,26 @@ fn runs_regex_from_input_file_j1() {
 }
 
 #[test]
+fn runs_path_replacement_strings_from_args_j1() {
+    rust_parallel()
+        .arg("-j1")
+        .arg("echo")
+        .arg("{.}")
+        .arg("{/}")
+        .arg("{//}")
+        .arg("{/.}")
+        .arg(":::")
+        .arg("sub/foo.jpg")
+        .arg("a.tar.gz")
+        .assert()
+        .success()
+        .stdout(predicate::eq(
+            "sub/foo foo.jpg sub foo\na.tar a.tar.gz . a.tar\n",
+        ))
+        .stderr(predicate::str::is_empty());
+}
+
+#[test]
 fn runs_regex_from_input_file_badline_j1() {
     rust_parallel()
         .arg("-j1")

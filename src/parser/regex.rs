@@ -83,9 +83,77 @@ enum ExpandError {
     RegexDoesNotMatchInputData,
 }
 
+/// A path transform applied to a numbered capture group, selected by the
+/// suffix after the group number: `{1.}`, `{1/}`, `{1//}`, `{1/.}`.
+/// For group 0 the number may be omitted: `{.}`, `{/}`, `{//}`, `{/.}`.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum PathTransform {
+    /// `.`: remove the extension from the last path component.
+    RemoveExtension,
+    /// `/`: remove everything up to and including the last `/`.
+    Basename,
+    /// `//`: the directory part, as `dirname` computes it.
+    Dirname,
+    /// `/.`: basename with the extension removed.
+    BasenameRemoveExtension,
+}
+
+const PATH_TRANSFORMS: [(&str, PathTransform); 4] = [
+    (".", PathTransform::RemoveExtension),
+    ("/", PathTransform::Basename),
+    ("//", PathTransform::Dirname),
+    ("/.", PathTransform::BasenameRemoveExtension),
+];
+
+impl PathTransform {
+    fn apply(self, value: &str) -> &str {
+        match self {
+            Self::RemoveExtension => remove_extension(value),
+            Self::Basename => basename(value),
+            Self::Dirname => dirname(value),
+            Self::BasenameRemoveExtension => remove_extension(basename(value)),
+        }
+    }
+}
+
+/// Removes the last `.` and what follows it, if that `.` is in the last
+/// path component: `a/b.tar.gz` -> `a/b.tar`, `sub.dir/foo` is unchanged.
+fn remove_extension(value: &str) -> &str {
+    let last_component_start = value.rfind('/').map_or(0, |i| i + 1);
+    match value[last_component_start..].rfind('.') {
+        Some(i) => &value[..last_component_start + i],
+        None => value,
+    }
+}
+
+/// Removes everything up to and including the last `/`: `dir/` -> ``.
+fn basename(value: &str) -> &str {
+    value.rfind('/').map_or(value, |i| &value[i + 1..])
+}
+
+/// The directory part: trailing slashes are ignored, a value with no `/`
+/// gives `.`, and the root stays `/`: `dir/sub/` -> `dir`, `foo` -> `.`.
+fn dirname(value: &str) -> &str {
+    if value.is_empty() {
+        return ".";
+    }
+    let trimmed = value.trim_end_matches('/');
+    if trimmed.is_empty() {
+        return "/";
+    }
+    match trimmed.rfind('/') {
+        None => ".",
+        Some(i) => match trimmed[..i].trim_end_matches('/') {
+            "" => "/",
+            parent => parent,
+        },
+    }
+}
+
 struct CommandLineRegex {
     regex: regex::Regex,
     numbered_group_match_keys: Vec<String>,
+    numbered_group_path_transform_keys: Vec<Vec<(String, PathTransform)>>,
     named_group_to_match_key: Vec<(String, String)>,
 }
 
@@ -98,11 +166,23 @@ impl CommandLineRegex {
 
         let mut numbered_group_match_keys = Vec::with_capacity(capture_names.len());
 
+        let mut numbered_group_path_transform_keys = Vec::with_capacity(capture_names.len());
+
         let mut named_group_to_match_key = Vec::with_capacity(capture_names.len());
 
         for (i, capture_name_option) in capture_names.enumerate() {
             let match_key = format!("{{{i}}}");
             numbered_group_match_keys.push(match_key);
+
+            let mut path_transform_keys = Vec::with_capacity(PATH_TRANSFORMS.len() * 2);
+            for (suffix, transform) in PATH_TRANSFORMS {
+                path_transform_keys.push((format!("{{{i}{suffix}}}"), transform));
+                // make {.} have the same behavior as {0.}, like {} and {0}
+                if i == 0 {
+                    path_transform_keys.push((format!("{{{suffix}}}"), transform));
+                }
+            }
+            numbered_group_path_transform_keys.push(path_transform_keys);
 
             if let Some(capture_name) = capture_name_option {
                 let match_key = format!("{{{capture_name}}}");
@@ -113,6 +193,7 @@ impl CommandLineRegex {
         Ok(Self {
             regex,
             numbered_group_match_keys,
+            numbered_group_path_transform_keys,
             named_group_to_match_key,
         })
     }
@@ -147,6 +228,17 @@ impl CommandLineRegex {
                     update_argument("{}", match_value.as_str());
                 }
                 update_argument(match_key, match_value.as_str());
+            }
+        }
+
+        // path transforms of numbered capture groups
+        for (i, match_option) in captures.iter().enumerate() {
+            if let (Some(match_value), Some(path_transform_keys)) =
+                (match_option, self.numbered_group_path_transform_keys.get(i))
+            {
+                for (match_key, transform) in path_transform_keys {
+                    update_argument(match_key, transform.apply(match_value.as_str()));
+                }
             }
         }
 
@@ -433,6 +525,93 @@ mod test {
         let result = RegexProcessor::new(&command_line_args);
 
         assert!(result.is_err());
+    }
+
+    #[test]
+    fn test_path_transforms() {
+        // (input, {.}, {/}, {//}, {/.}) as GNU Parallel 20261122 prints them
+        let cases = [
+            ("foo.jpg", "foo", "foo.jpg", ".", "foo"),
+            ("sub/foo.jpg", "sub/foo", "foo.jpg", "sub", "foo"),
+            ("sub.dir/foo", "sub.dir/foo", "foo", "sub.dir", "foo"),
+            ("a.tar.gz", "a.tar", "a.tar.gz", ".", "a.tar"),
+            (".bashrc", "", ".bashrc", ".", ""),
+            ("dir/.bashrc", "dir/", ".bashrc", "dir", ""),
+            ("a.", "a", "a.", ".", "a"),
+            ("dir/", "dir/", "", ".", ""),
+            ("dir/sub/", "dir/sub/", "", "dir", ""),
+            ("/", "/", "", "/", ""),
+            ("//x", "//x", "x", "/", "x"),
+            ("a//b.c", "a//b", "b.c", "a", "b"),
+            ("/abs/x.y", "/abs/x", "x.y", "/abs", "x"),
+            ("noext", "noext", "noext", ".", "noext"),
+            ("a/b/c", "a/b/c", "c", "a/b", "c"),
+            ("./x.c", "./x", "x.c", ".", "x"),
+            ("..", ".", "..", ".", "."),
+            ("a..b", "a.", "a..b", ".", "a."),
+            ("sp ace/f g.txt", "sp ace/f g", "f g.txt", "sp ace", "f g"),
+            ("", "", "", ".", ""),
+        ];
+
+        for (input, remove_extension, basename, dirname, basename_remove_extension) in cases {
+            assert_eq!(
+                PathTransform::RemoveExtension.apply(input),
+                remove_extension,
+                "{{.}} of {input:?}"
+            );
+            assert_eq!(
+                PathTransform::Basename.apply(input),
+                basename,
+                "{{/}} of {input:?}"
+            );
+            assert_eq!(
+                PathTransform::Dirname.apply(input),
+                dirname,
+                "{{//}} of {input:?}"
+            );
+            assert_eq!(
+                PathTransform::BasenameRemoveExtension.apply(input),
+                basename_remove_extension,
+                "{{/.}} of {input:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_regex_path_transforms() {
+        let command_line_args = CommandLineArgs {
+            regex: Some("(.*) (.*)".to_string()),
+            ..Default::default()
+        };
+
+        let regex_processor = RegexProcessor::new(&command_line_args).unwrap();
+
+        let arguments = vec![
+            "{1.}".to_string(),
+            "{2/}".to_string(),
+            "{1//}".to_string(),
+            "{2/.}".to_string(),
+            "x{.}y".to_string(),
+            "{/}".to_string(),
+            "{0//}".to_string(),
+            "{1}".to_string(),
+        ];
+        assert_eq!(
+            regex_processor.apply_regex_to_arguments(&arguments, "a/b.c d/e.f"),
+            Some(ApplyRegexToArgumentsResult {
+                arguments: vec![
+                    "a/b".to_string(),
+                    "e.f".to_string(),
+                    "a".to_string(),
+                    "e".to_string(),
+                    "xa/b.c d/ey".to_string(),
+                    "e.f".to_string(),
+                    "a/b.c d".to_string(),
+                    "a/b.c".to_string(),
+                ],
+                modified_arguments: true,
+            })
+        );
     }
 
     #[test]
