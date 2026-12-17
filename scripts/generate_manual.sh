@@ -68,13 +68,8 @@ echo 'When using commands from arguments, numbered variables `{0}`, `{1}`, etc a
 '
 
 echo '```
-$ rust-parallel echo group0={0} group1={1} group2={2} group3={3} group2again={2} ::: A B ::: C D ::: E F G'
-$RUST_PARALLEL echo group0={0} group1={1} group2={2} group3={3} group2again={2} ::: A B ::: C D ::: E F G
-echo '```'
-
-echo '```
-$ rust-parallel echo entireline={} group1={1} group2={2} group3={3} group2again={2} ::: A B ::: C D ::: E F G'
-$RUST_PARALLEL echo entireline={} group1={1} group2={2} group3={3} group2again={2} ::: A B ::: C D ::: E F G
+$ rust-parallel echo entireline={} group0={0} group1={1} group2={2} group3={3} group2again={2} ::: A B ::: C D ::: E F G'
+$RUST_PARALLEL echo entireline={} group0={0} group1={1} group2={2} group3={3} group2again={2} ::: A B ::: C D ::: E F G
 echo '```'
 
 echo 'Internally these variables are implemented using an auto-generated [regular expression](#regular-expression).  If a regular expression is manually specified this will override the auto-generated one.'
