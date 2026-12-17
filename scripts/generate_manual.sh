@@ -72,9 +72,9 @@ $ rust-parallel echo entireline={} group0={0} group1={1} group2={2} group3={3} g
 $RUST_PARALLEL echo entireline={} group0={0} group1={1} group2={2} group3={3} group2again={2} ::: A B ::: C D ::: E F G
 echo '```'
 
-echo 'Internally these variables are implemented using an auto-generated [regular expression](#regular-expression).  If a regular expression is manually specified this will override the auto-generated one.'
+echo 'Internally these variables are implemented using an auto-generated [regular expression](#regular-expression).  If a regular expression is manually specified this will override the auto-generated one.
 
-echo 'Each numbered variable also has path forms, named like the GNU Parallel replacement strings: `{1.}` removes the extension of the last path component, `{1/}` is the basename, `{1//}` is the directory part, and `{1/.}` is the basename without its extension.  For `{0}` the number can be omitted: `{.}`, `{/}`, `{//}`, `{/.}`.  These also work with a manually specified [regular expression](#regular-expression).  For example:
+Each numbered variable also has path forms, named like the GNU Parallel replacement strings: `{1.}` removes the extension of the last path component, `{1/}` is the basename, `{1//}` is the directory part, and `{1/.}` is the basename without its extension.  For `{0}` the number can be omitted: `{.}`, `{/}`, `{//}`, `{/.}`.  These also work with a manually specified [regular expression](#regular-expression).  For example:
 '
 
 echo '```
