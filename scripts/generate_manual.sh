@@ -6,47 +6,58 @@ export NO_COLOR=1
 RUST_PARALLEL="./target/debug/rust-parallel"
 VERSION=$($RUST_PARALLEL -V | cut -f2 -d' ')
 
-echo "## Manual for rust-parallel $VERSION"
+echo "# rust-parallel Manual (version $VERSION)"
 
 echo '
+## Contents
+
 1. [Command line options](#command-line-options)
-1. [Commands from arguments](#commands-from-arguments)
+1. [Input](#input)
+   1. [Commands from arguments](#commands-from-arguments)
    1. [Automatic variables](#automatic-variables)
-1. [Commands from stdin](#commands-from-stdin)
-1. [Command and initial arguments on command line](#command-and-initial-arguments-on-command-line)
-1. [Reading multiple inputs](#reading-multiple-inputs)
-1. [Pipe Mode](#pipe-mode)
-1. [Parallelism](#parallelism)
-1. [Keep Output Order](#keep-output-order)
-1. [Dry run](#dry-run)
-1. [Debug logging](#debug-logging)
-1. [Error handling](#error-handling)
-1. [Timeout](#timeout)
-1. [Path cache](#path-cache)
-1. [Progress bar](#progress-bar)
-1. [Regular Expression](#regular-expression)
-   1. [Named Capture Groups](#named-capture-groups)
-   1. [Numbered Capture Groups](#numbered-capture-groups)
-   1. [Capture Group Special Characters](#capture-group-special-characters)
-1. [Shell Commands](#shell-commands)
-1. [Bash Function](#bash-function)
-   1. [Function Setup](#function-setup)
-   1. [Demo of command line arguments](#demo-of-command-line-arguments)
-   1. [Demo of function and command line arguments from stdin](#demo-of-function-and-command-line-arguments-from-stdin)
-   1. [Demo of function and initial arguments on command line, additional arguments from stdin](#demo-of-function-and-initial-arguments-on-command-line-additional-arguments-from-stdin)
-1. [Shell Quote](#shell-quote)
+   1. [Commands from stdin](#commands-from-stdin)
+   1. [Initial arguments on the command line](#initial-arguments-on-the-command-line)
+   1. [Multiple input sources](#multiple-input-sources)
+   1. [Pipe mode](#pipe-mode)
+1. [Regular expressions](#regular-expressions)
+   1. [Named capture groups](#named-capture-groups)
+   1. [Numbered capture groups](#numbered-capture-groups)
+   1. [Special characters](#special-characters)
+1. [Execution](#execution)
+   1. [Parallelism](#parallelism)
+   1. [Output order](#output-order)
+   1. [Timeout](#timeout)
+   1. [Error handling](#error-handling)
+   1. [Path cache](#path-cache)
+1. [Shell mode](#shell-mode)
+   1. [Shell commands](#shell-commands)
+   1. [Bash functions](#bash-functions)
+   1. [Shell quoting](#shell-quoting)
+1. [Diagnostics](#diagnostics)
+   1. [Dry run](#dry-run)
+   1. [Debug logging](#debug-logging)
+   1. [Progress bar](#progress-bar)
 '
 
-echo '## Command line options'
+echo '## Command line options
+
+Run `rust-parallel --help` to list all options:
+'
 
 echo '```
 $ rust-parallel --help'
 $RUST_PARALLEL --help
 echo '```'
 
-echo '## Commands from arguments
+echo '
+## Input
 
-The `:::` separator can be used to run the [Cartesian Product](https://en.wikipedia.org/wiki/Cartesian_product) of command line arguments.  This is similar to the `:::` behavior in GNU Parallel.
+`rust-parallel` can read commands or arguments from the command line, from stdin, or from files.'
+
+echo '
+### Commands from arguments
+
+The `:::` separator runs the [Cartesian product](https://en.wikipedia.org/wiki/Cartesian_product) of the argument groups that follow it, similar to `:::` in GNU Parallel.
 '
 
 echo '```
@@ -58,13 +69,19 @@ $ rust-parallel echo hello ::: larry curly moe'
 $RUST_PARALLEL echo hello ::: larry curly moe
 
 echo '
-# run gzip -k on all *.html files in current directory
+# run gzip -k on all *.html files in the current directory
 $ rust-parallel gzip -k ::: *.html
 ```'
 
-echo '### Automatic Variables'
+echo '
+### Automatic variables
 
-echo 'When using commands from arguments, numbered variables `{0}`, `{1}`, etc are automatically available based on the number of arguments.  `{0}` will be replaced by the entire input line, and other groups match individual argument groups.  `{}` is the same as `{0}`.  This is useful for building more complex command lines.  For example:
+When commands come from arguments, numbered variables `{0}`, `{1}`, and so on are available, one per argument group:
+
+* `{0}` is the entire input line. `{}` is a synonym for `{0}`.
+* `{1}`, `{2}`, ... are the individual argument groups.
+
+Variables may be repeated and combined to build more complex command lines:
 '
 
 echo '```
@@ -72,9 +89,19 @@ $ rust-parallel echo entireline={} group0={0} group1={1} group2={2} group3={3} g
 $RUST_PARALLEL echo entireline={} group0={0} group1={1} group2={2} group3={3} group2again={2} ::: A B ::: C D ::: E F G
 echo '```'
 
-echo 'Internally these variables are implemented using an auto-generated [regular expression](#regular-expression).  If a regular expression is manually specified this will override the auto-generated one.
+echo '
+Internally these variables are implemented with an auto-generated [regular expression](#regular-expressions). A regular expression specified manually overrides the generated one.
 
-Each numbered variable also has path forms, named like the GNU Parallel replacement strings: `{1.}` removes the extension of the last path component, `{1/}` is the basename, `{1//}` is the directory part, and `{1/.}` is the basename without its extension.  For `{0}` the number can be omitted: `{.}`, `{/}`, `{//}`, `{/.}`.  These also work with a manually specified [regular expression](#regular-expression).  For example:
+Each numbered variable also has path forms, modeled on GNU Parallel replacement strings:
+
+| Form   | Meaning                                    |
+| ------ | ------------------------------------------ |
+| `{1.}`  | Last path component without its extension  |
+| `{1/}`  | Basename                                   |
+| `{1//}` | Directory part                             |
+| `{1/.}` | Basename without its extension             |
+
+For `{0}` the number may be omitted: `{.}`, `{/}`, `{//}`, `{/.}`. The path forms also work with a manually specified [regular expression](#regular-expressions).
 '
 
 echo '```
@@ -82,10 +109,10 @@ $ rust-parallel -k echo {} {.} {/} {//} {/.} ::: dir/file.tar.gz other/notes.txt
 $RUST_PARALLEL -k echo {} {.} {/} {//} {/.} ::: dir/file.tar.gz other/notes.txt
 echo '```'
 
-echo '## Commands from stdin
+echo '
+### Commands from stdin
 
-Run complete commands from stdin.
-
+With no command given, each line of stdin is run as a complete command:
 '
 echo '```
 $ cat >./test <<EOL
@@ -111,20 +138,24 @@ rm -f test
 
 echo '```'
 
-echo '## Command and initial arguments on command line
+echo '
+### Initial arguments on the command line
 
-Here `md5 -s` will be prepended to each input line to form a command like `md5 -s aal`
+If a command and initial arguments are given, they are prepended to each input line. Here `md5 -s` is combined with each word to form commands such as `md5 -s aal`:
 '
 
 echo '```
 $ head -100 /usr/share/dict/words | rust-parallel md5 -s | head -10'
 head -100 /usr/share/dict/words | $RUST_PARALLEL md5 -s | head -10
-echo '```
-'
+echo '```'
 
-echo '## Reading multiple inputs
+echo '
+### Multiple input sources
 
-By default `rust-parallel` reads input from stdin only.  The `-i` option can be used 1 or more times to override this behavior.  `-i -` means read from stdin, `-i ./test` means read from the file `./test`:
+By default `rust-parallel` reads from stdin only. Use `-i` one or more times to choose the inputs:
+
+* `-i -` reads from stdin.
+* `-i ./test` reads from the file `./test`.
 '
 
 echo '```'
@@ -147,17 +178,15 @@ rm -f test
 
 echo '```'
 
-echo '## Pipe Mode
+echo '
+### Pipe mode
 
-The `--pipe` option can be used to enable pipe mode.
+The `--pipe` option enables pipe mode. Stdin is split into blocks, and each block is passed via stdin to a separate instance of the command. Instances run in parallel.
 
-In pipe mode input from stdin is split into blocks and each block is passed to a separate instance of the command via stdin.  Command instances are run in parallel.  
+* The default block size is 1 MiB. Change it with `--block-size`.
+* Blocks are split on newline boundaries by default. Use `-0`/`--null-separator` to split on null bytes instead.
 
-The default block size is 1 MiB, which can be changed with the `--block-size` option.
-
-By default input blocks are split on new line boundaries.  This can be changed to split on null boundaries with the `-0/--null-separator` option.
-
-Here we use `--pipe` to run `wc -l`
+Run `wc -l` on each block:
 '
 
 echo '```'
@@ -165,195 +194,25 @@ echo '$ cat /usr/share/dict/words | rust-parallel --pipe wc -l'
 cat /usr/share/dict/words | $RUST_PARALLEL --pipe wc -l
 echo '```'
 
-echo 'Here we use pipe mode with with a smaller block size of 500 KiB:'
+echo '
+The same, with a smaller block size of 500 KiB:
+'
 
 echo '```'
 echo '$ cat /usr/share/dict/words | rust-parallel --pipe --block-size=500KiB wc -l'
 cat /usr/share/dict/words | $RUST_PARALLEL --pipe --block-size=500KiB wc -l
 echo '```'
 
-
 echo '
-## Parallelism
+## Regular expressions
 
-By default the number of parallel jobs to run simultaneously is the number of cpus detected at run time.
+Use `-r`/`--regex` to parse each input line with a regular expression.
 
-This can be overridden with the `-j`/`--jobs` option.
+[Named or numbered capture groups](https://docs.rs/regex/latest/regex/#grouping-and-flags) are expanded with values from the current input before the command runs.
 
-With `-j5` all echo commands below run in parallel.
+### Named capture groups
 
-With `-j1` all jobs run sequentially.
-
-A percentage of available CPUs can also be specified using the `%` suffix.  For example `-j200%` runs twice as many jobs as there are CPUs, and `-j50%` runs half as many.  The computed value is always at least 1.
-'
-
-echo '```
-$ rust-parallel -j5 echo ::: hi there how are you'
-$RUST_PARALLEL -j5 echo ::: hi there how are you
-
-echo '
-$ rust-parallel -j1 echo ::: hi there how are you'
-$RUST_PARALLEL -j1 echo ::: hi there how are you
-
-echo '
-$ rust-parallel -j200% echo ::: hi there how are you'
-$RUST_PARALLEL -j200% echo ::: hi there how are you
-
-echo '```'
-
-echo '## Keep Output Order
-
-By default, command outputs are displayed as soon as each command completes, which may not be in the same order as the input.
-
-Use option `-k`/`--keep-order` to ensure outputs are displayed in the same order as the input.
-
-With `-k` all outputs will be displayed in the same order as the input, regardless of when commands complete.
-'
-
-echo '```
-$ rust-parallel -k echo ::: hi there how are you'
-$RUST_PARALLEL -k echo ::: hi there how are you
-
-echo '
-$ rust-parallel -j1 -k echo ::: hi there how are you'
-$RUST_PARALLEL -j1 -k echo ::: hi there how are you
-
-echo '```'
-
-echo '## Dry run
-
-Use option `--dry-run` for dry run mode.
-
-In this mode the commands that would be run are ouput as info level logs.
-
-No commands are actually run - this is useful for testing before running a job.
-'
-
-echo '```
-$ rust-parallel --dry-run echo ::: hi there how are you'
-$RUST_PARALLEL --dry-run echo ::: hi there how are you
-echo '```'
-
-echo '## Debug logging
-
-Set environment variable `RUST_LOG=debug` to see debug output.
-
-This logs structured information about command line arguments and commands being run.
-
-Recommend enabling debug logging for all examples to understand what is happening in more detail.
-'
-
-echo '```
-$ RUST_LOG=debug rust-parallel echo ::: hi there how are you | grep command_line_args | head -1'
-RUST_LOG=debug $RUST_PARALLEL echo ::: hi there how are you | grep command_line_args | head -1
-
-echo '
-$ RUST_LOG=debug rust-parallel echo ::: hi there how are you | grep 'command_line_args:1''
-RUST_LOG=debug $RUST_PARALLEL echo ::: hi there how are you | grep 'command_line_args:1'
-echo '```'
-
-echo 'If [pipe mode](#pipe-mode) is being used debug logs will show stdin line ranges and block sizes for each command:'
-echo '```'
-echo '$ cat /usr/share/dict/words| RUST_LOG=debug rust-parallel --pipe wc -l | grep spawned'
-cat /usr/share/dict/words | RUST_LOG=debug $RUST_PARALLEL --pipe wc -l | grep spawned
-echo '```'
-
-echo '## Error handling
-
-The following are considered command failures and error will be logged:
-* Spawn error
-* Timeout
-* I/O error
-* Command exits with non-0 status
-
-By default rust-parallel runs all commands even if failures occur.
-
-When rust-parallel terminates, if any command failed it logs failure metrics and exits with status 1.
-
-Here we try to use `cat` to show non-existing files `A`, `B`, and `C`, so each command exits with status 1:
-'
-
-echo '```
-$ rust-parallel cat ::: A B C'
-set +e
-$RUST_PARALLEL cat ::: A B C 2>&1
-RET_VAL=$?
-set -e
-
-echo '
-$ echo $?'
-echo $RET_VAL
-echo '```'
-
-echo 'The `--exit-on-error` option can be used to exit after one command fails.
-
-rust-parallel waits for in-progress commands to finish before exiting and then exits with status 1.'
-echo '```
-$ head -100 /usr/share/dict/words | rust-parallel --exit-on-error cat'
-set +e
-head -100 /usr/share/dict/words | $RUST_PARALLEL --exit-on-error cat 2>&1
-RET_VAL=$?
-set -e
-
-echo '
-$ echo $?'
-echo $RET_VAL
-echo '```'
-
-echo '
-## Timeout
-
-The `-t`/`--timeout-seconds` option can be used to specify a command timeout in seconds.  If any command times out this is considered a command failure (see [error handling](#error-handling)).
-'
-
-echo '```'
-
-echo '$ rust-parallel -t 0.5 sleep ::: 0 3 5'
-set +e
-$RUST_PARALLEL -t 0.5 sleep ::: 0 3 5
-RET_VAL=$?
-set -e
-
-echo '
-$ echo $?'
-echo $RET_VAL
-echo '```'
-
-echo '
-## Path Cache
-
-By default as commands are run the full paths are resolved using [which](https://github.com/harryfei/which-rs).  Resolved paths are stored in a cache to prevent duplicate resolutions.  This is generally [good for performance](https://github.com/aaronriekenberg/rust-parallel/wiki/Benchmarks).
-
-The path cache can be disabled using the `--disable-path-cache` option.
-'
-
-echo '## Progress bar
-
-The `-p`/`--progress-bar` option can be used to enable a graphical progress bar.
-
-This is best used for commands which are running for at least a few seconds, and which do not produce output to stdout or stderr.  In the below commands `-d all` is used to discard all output from commands run.
-
-Progress styles can be chosen with the `PROGRESS_STYLE` environment variable.  If `PROGRESS_STYLE` is not set it defaults to `light_bg`.
-
-The following progress styles are available:
-* `PROGRESS_STYLE=light_bg` good for light terminal background with colors, spinner, and steady tick enabled:
-![light_bg](https://github.com/aaronriekenberg/rust-parallel/blob/main/screenshots/light_background_progress_bar.png)
-
-* `PROGRESS_STYLE=dark_bg` good for dark terminal background with colors, spinner, and steady tick enabled:
-![dark_bg](https://github.com/aaronriekenberg/rust-parallel/blob/main/screenshots/dark_background_progress_bar.png)
-
-* `PROGRESS_STYLE=simple` good for simple or non-ansi terminals/jobs with colors, spinner, and steady tick disabled:
-![simple](https://github.com/aaronriekenberg/rust-parallel/blob/main/screenshots/simple_progress_bar.png)
-
-## Regular Expression
-
-Regular expressions can be specified by the `-r` or `--regex` command line argument.
-
-[Named or numbered capture groups](https://docs.rs/regex/latest/regex/#grouping-and-flags) are expanded with data values from the current input before the command is executed.
-
-### Named Capture Groups
-
-In these examples using command line arguments `{url}` and `{filename}` are named capture groups.  `{}` is a variable meaning the entire input line.
+In these examples `{url}` and `{filename}` are named capture groups, and `{}` is the entire input line.
 '
 
 echo '```'
@@ -366,9 +225,11 @@ $RUST_PARALLEL -r '(?P<url>.*) (?P<filename>.*)' echo got url={url} filename={fi
 
 echo '```'
 
-echo '### Numbered Capture Groups
+echo '
+### Numbered capture groups
 
-In the next example input file arguments `{1}` `{2}` `{3}` are numbered capture groups, `{}` is a variable meaning the entire input line.  The input is a csv file:'
+Here `{1}`, `{2}`, and `{3}` are numbered capture groups and `{}` is the entire input line. The input is a CSV file:
+'
 
 echo '```'
 echo '$ cat >./test <<EOL
@@ -390,11 +251,11 @@ echo '```'
 
 rm -f test
 
-echo '### Capture Group Special Characters
+echo '
+### Special characters
 
-All occurrences of capture groups are replaced as exact strings.  Surrounding characters have no effect on this.
-
-This means capture groups can be nested with other `{` or `}` characters such as when building json:'
+Capture groups are replaced as exact strings, regardless of the surrounding characters. This means groups can be nested inside other `{` and `}` characters, for example when building JSON:
+'
 
 echo '```'
 echo '$ cat >./test <<EOL
@@ -416,28 +277,140 @@ echo '```'
 
 rm -f test
 
-echo '## Shell Commands
+echo '
+## Execution
+'
 
-Shell commands can be written using `-s` shell mode.
+echo '### Parallelism
 
-Multiline commands can be written using `;`.
+By default the number of simultaneous jobs equals the number of CPUs detected at run time. Override it with `-j`/`--jobs`:
 
-Environment variables, `$` characters, nested commands and much more are possible:'
+* `-j5` runs up to 5 jobs at once. All the echo commands below run in parallel.
+* `-j1` runs jobs sequentially.
+* A `%` suffix is relative to the CPU count: `-j200%` runs twice as many jobs as CPUs and `-j50%` runs half as many. The result is always at least 1.
+'
+
+echo '```
+$ rust-parallel -j5 echo ::: hi there how are you'
+$RUST_PARALLEL -j5 echo ::: hi there how are you
+
+echo '
+$ rust-parallel -j1 echo ::: hi there how are you'
+$RUST_PARALLEL -j1 echo ::: hi there how are you
+
+echo '
+$ rust-parallel -j200% echo ::: hi there how are you'
+$RUST_PARALLEL -j200% echo ::: hi there how are you
+
+echo '```'
+
+echo '
+### Output order
+
+By default output is displayed as each command completes, which may differ from the input order.
+
+With `-k`/`--keep-order`, output is displayed in input order regardless of when commands complete.
+'
+
+echo '```
+$ rust-parallel -k echo ::: hi there how are you'
+$RUST_PARALLEL -k echo ::: hi there how are you
+
+echo '
+$ rust-parallel -j1 -k echo ::: hi there how are you'
+$RUST_PARALLEL -j1 -k echo ::: hi there how are you
+
+echo '```'
+
+echo '
+### Timeout
+
+Use `-t`/`--timeout-seconds` to set a per-command timeout in seconds. A timeout counts as a command failure (see [error handling](#error-handling)).
+'
+
+echo '```'
+
+echo '$ rust-parallel -t 0.5 sleep ::: 0 3 5'
+set +e
+$RUST_PARALLEL -t 0.5 sleep ::: 0 3 5
+RET_VAL=$?
+set -e
+
+echo '
+$ echo $?'
+echo $RET_VAL
+echo '```'
+
+echo '
+### Error handling
+
+The following are command failures and are logged as errors:
+
+* Spawn error
+* Timeout
+* I/O error
+* Non-zero exit status
+
+By default all commands run even if some fail. When `rust-parallel` finishes, if any command failed it logs failure metrics and exits with status 1.
+
+Below, `cat` is run on the non-existent files `A`, `B`, and `C`, so each command exits with status 1:
+'
+
+echo '```
+$ rust-parallel cat ::: A B C'
+set +e
+$RUST_PARALLEL cat ::: A B C 2>&1
+RET_VAL=$?
+set -e
+
+echo '
+$ echo $?'
+echo $RET_VAL
+echo '```'
+
+echo '
+Use `--exit-on-error` to stop after the first failure. `rust-parallel` waits for in-progress commands to finish, then exits with status 1.
+'
+echo '```
+$ head -100 /usr/share/dict/words | rust-parallel --exit-on-error cat'
+set +e
+head -100 /usr/share/dict/words | $RUST_PARALLEL --exit-on-error cat 2>&1
+RET_VAL=$?
+set -e
+
+echo '
+$ echo $?'
+echo $RET_VAL
+echo '```'
+
+echo '
+### Path cache
+
+As commands run, their full paths are resolved with [which](https://github.com/harryfei/which-rs). Resolved paths are cached to avoid repeated lookups, which is generally [good for performance](https://github.com/aaronriekenberg/rust-parallel/wiki/Benchmarks).
+
+Disable the cache with `--disable-path-cache`.
+'
+
+echo '## Shell mode
+
+Use `-s` to run commands through the shell.
+
+### Shell commands
+
+Separate multiple statements with `;`. Environment variables, `$` expansion, nested commands, and other shell features are available:
+'
 
 echo '```'
 echo -e '$ rust-parallel -s -r \x27(?P<arg1>.*) (?P<arg2>.*)\x27 \x27FOO={arg1}; BAR={arg2}; echo "FOO = ${FOO}, BAR = ${BAR}, shell pid = $$, date = $(date)"\x27 ::: A B ::: CAT DOG'
 $RUST_PARALLEL -s -r '(?P<arg1>.*) (?P<arg2>.*)' 'FOO={arg1}; BAR={arg2}; echo "FOO = ${FOO}, BAR = ${BAR}, shell pid = $$, date = $(date)"' ::: A B ::: CAT DOG
 echo '```'
 
-echo '## Bash Function
+echo '
+### Bash functions
 
-`-s` shell mode can be used to invoke an arbitrary bash function.
+Shell mode can invoke any exported bash function. As with normal commands, functions can be called with arguments from stdin, input files, or the command line.
 
-Similar to normal commands bash functions can be called using stdin, input files, or from command line arguments.'
-
-echo '### Function Setup
-
-Define a bash fuction `logargs` that logs all arguments and make visible with `export -f`:
+Define a function `logargs` that logs its arguments, and make it visible with `export -f`:
 '
 
 echo '```'
@@ -455,7 +428,8 @@ export -f logargs
 
 echo '```'
 
-echo '### Demo of command line arguments:
+echo '
+Arguments from the command line:
 '
 
 echo '```
@@ -464,7 +438,9 @@ $RUST_PARALLEL -s logargs ::: A B C ::: D E F
 
 echo '```'
 
-echo '### Demo of function and command line arguments from stdin:'
+echo '
+Function and arguments from stdin:
+'
 
 echo '```
 $ cat >./test <<EOL
@@ -484,10 +460,11 @@ $ cat test | rust-parallel -s'
 cat test | $RUST_PARALLEL -s
 rm -f test
 
-echo '```
-'
+echo '```'
 
-echo '### Demo of function and initial arguments on command line, additional arguments from stdin:'
+echo '
+Function and initial arguments on the command line, with additional arguments from stdin:
+'
 
 echo '```
 $ cat >./test <<EOL
@@ -509,15 +486,14 @@ rm -f test
 
 echo '```'
 
-echo '## Shell Quote
+echo '
+### Shell quoting
 
-When using shell mode (`-s`), the `--shell-quote` option applies shell escaping to each argument before passing it to the shell.
+In shell mode, `--shell-quote` escapes each argument before it is passed to the shell. Characters such as `$`, backticks, and single or double quotes are then treated as literal text.
 
-This is useful when arguments contain special shell characters like `$`, backticks, single quotes, or double quotes that should be treated as literal strings and not interpreted by the shell.
+Without `--shell-quote`, such characters are interpreted by the shell, which can cause unexpected behavior or command injection.
 
-Without `--shell-quote`, special characters can cause command injection or unexpected shell behavior. With `--shell-quote` enabled, arguments are properly escaped.
-
-Consider a bash function that uses special characters:
+Consider a bash function that prints each of its arguments:
 '
 
 echo '```'
@@ -540,7 +516,7 @@ export -f demonstrate_shell_quote
 
 echo '```
 
-With `--shell-quote`, special characters in arguments are properly escaped:
+With `--shell-quote`, special characters are escaped and arrive intact:
 '
 
 echo '```'
@@ -560,7 +536,8 @@ $ cat test | rust-parallel -s --shell-quote demonstrate_shell_quote'
 cat test | $RUST_PARALLEL -s --shell-quote demonstrate_shell_quote
 echo '```'
 
-echo 'Without `--shell-quote`, special characters are interpreted by the shell, causing errors:
+echo '
+Without `--shell-quote`, the shell interprets the special characters and errors result:
 '
 echo '```'
 echo '$ cat test | rust-parallel -s demonstrate_shell_quote'
@@ -571,3 +548,67 @@ set -e
 rm -f test
 
 echo '```'
+
+echo '
+## Diagnostics
+'
+
+echo '### Dry run
+
+Use `--dry-run` to print the commands that would run, as info-level logs, without running them. This is useful for testing a job before running it.
+'
+
+echo '```
+$ rust-parallel --dry-run echo ::: hi there how are you'
+$RUST_PARALLEL --dry-run echo ::: hi there how are you
+echo '```'
+
+echo '
+### Debug logging
+
+Set `RUST_LOG=debug` to log structured details about the command line arguments and the commands being run. Enabling it while working through the examples in this manual is recommended.
+'
+
+echo '```
+$ RUST_LOG=debug rust-parallel echo ::: hi there how are you | grep command_line_args | head -1'
+RUST_LOG=debug $RUST_PARALLEL echo ::: hi there how are you | grep command_line_args | head -1
+
+echo '
+$ RUST_LOG=debug rust-parallel echo ::: hi there how are you | grep '"'"'command_line_args:1'"'"
+RUST_LOG=debug $RUST_PARALLEL echo ::: hi there how are you | grep 'command_line_args:1'
+echo '```'
+
+echo '
+In [pipe mode](#pipe-mode), debug logs also show the stdin line ranges and block size of each command:
+'
+echo '```'
+echo '$ cat /usr/share/dict/words | RUST_LOG=debug rust-parallel --pipe wc -l | grep spawned'
+cat /usr/share/dict/words | RUST_LOG=debug $RUST_PARALLEL --pipe wc -l | grep spawned
+echo '```'
+
+echo '
+### Progress bar
+
+Use `-p`/`--progress-bar` to show a graphical progress bar.
+
+It works best for commands that run for at least a few seconds and write nothing to stdout or stderr. Use `-d all` to discard all command output.
+
+Choose a style with the `PROGRESS_STYLE` environment variable. The default is `light_bg`.
+
+| Style      | Best for                           | Appearance                         |
+| ---------- | ---------------------------------- | ---------------------------------- |
+| `light_bg` | Light terminal backgrounds         | Colors, spinner, steady tick       |
+| `dark_bg`  | Dark terminal backgrounds          | Colors, spinner, steady tick       |
+| `simple`   | Simple or non-ANSI terminals, jobs | No colors, spinner, or steady tick |
+
+`light_bg`:
+
+![light_bg](https://github.com/aaronriekenberg/rust-parallel/blob/main/screenshots/light_background_progress_bar.png)
+
+`dark_bg`:
+
+![dark_bg](https://github.com/aaronriekenberg/rust-parallel/blob/main/screenshots/dark_background_progress_bar.png)
+
+`simple`:
+
+![simple](https://github.com/aaronriekenberg/rust-parallel/blob/main/screenshots/simple_progress_bar.png)'
