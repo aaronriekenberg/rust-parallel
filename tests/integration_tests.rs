@@ -195,6 +195,8 @@ fn runs_replacement_strings_from_stdin_j1() {
         (vec!["echo", "{1}-{0}"], "a b\n", "a b-a b\n"),
         (vec!["-0", "echo", "[{}]"], "a\nb\0c\0", "[a\nb]\n[c]\n"),
         (vec!["echo", "{x}"], "a  b\n", "{x} a b\n"),
+        (vec!["echo", "{}"], "a{1}{.}\n", "a{1}{.}\n"),
+        (vec!["echo", "{a{}"], "b\n", "{ab\n"),
     ] {
         rust_parallel()
             .arg("-j1")

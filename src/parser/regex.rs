@@ -4,7 +4,7 @@ use itertools::Itertools;
 
 use tracing::warn;
 
-use std::{borrow::Cow, sync::Arc};
+use std::{borrow::Cow, collections::HashMap, sync::Arc};
 
 use crate::command_line_args::{COMMANDS_FROM_ARGS_SEPARATOR, CommandLineArgs};
 
@@ -156,9 +156,8 @@ fn dirname(value: &str) -> &str {
 
 struct CommandLineRegex {
     regex: regex::Regex,
-    numbered_group_match_keys: Vec<String>,
-    numbered_group_path_transform_keys: Vec<Vec<(String, PathTransform)>>,
-    named_group_to_match_key: Vec<(String, String)>,
+    /// Capture group and optional path transform for each key, such as `{1.}`.
+    keys: HashMap<String, (usize, Option<PathTransform>)>,
 }
 
 impl CommandLineRegex {
@@ -166,50 +165,33 @@ impl CommandLineRegex {
         let regex = regex::Regex::new(command_line_args_regex)
             .context("CommandLineRegex::new: error creating regex")?;
 
-        let capture_names = regex.capture_names();
-
-        let mut numbered_group_match_keys = Vec::with_capacity(capture_names.len());
-
-        let mut numbered_group_path_transform_keys = Vec::with_capacity(capture_names.len());
-
-        let mut named_group_to_match_key = Vec::with_capacity(capture_names.len());
-
-        for (i, capture_name_option) in capture_names.enumerate() {
-            let match_key = format!("{{{i}}}");
-            numbered_group_match_keys.push(match_key);
-
-            let mut path_transform_keys = Vec::with_capacity(PATH_TRANSFORMS.len() * 2);
+        let mut keys = HashMap::new();
+        for (i, capture_name) in regex.capture_names().enumerate() {
+            keys.insert(format!("{{{i}}}"), (i, None));
             for (suffix, transform) in PATH_TRANSFORMS {
-                path_transform_keys.push((format!("{{{i}{suffix}}}"), transform));
+                keys.insert(format!("{{{i}{suffix}}}"), (i, Some(transform)));
                 // make {.} have the same behavior as {0.}, like {} and {0}
                 if i == 0 {
-                    path_transform_keys.push((format!("{{{suffix}}}"), transform));
+                    keys.insert(format!("{{{suffix}}}"), (i, Some(transform)));
                 }
             }
-            numbered_group_path_transform_keys.push(path_transform_keys);
-
-            if let Some(capture_name) = capture_name_option {
-                let match_key = format!("{{{capture_name}}}");
-                named_group_to_match_key.push((capture_name.to_owned(), match_key));
+            if let Some(capture_name) = capture_name {
+                keys.insert(format!("{{{capture_name}}}"), (i, None));
             }
         }
+        // make {} have the same behavior as {0}
+        keys.insert("{}".to_owned(), (0, None));
 
-        Ok(Self {
-            regex,
-            numbered_group_match_keys,
-            numbered_group_path_transform_keys,
-            named_group_to_match_key,
-        })
+        Ok(Self { regex, keys })
     }
 
     fn is_used_in(&self, arguments: &[String]) -> bool {
-        let path_transform_keys = self.numbered_group_path_transform_keys.iter().flatten();
-        std::iter::once("{}")
-            .chain(self.numbered_group_match_keys.iter().map(String::as_str))
-            .chain(path_transform_keys.map(|(key, _)| key.as_str()))
+        self.keys
+            .keys()
             .any(|key| arguments.iter().any(|argument| argument.contains(key)))
     }
 
+    /// Expands keys in one pass, so keys in the substituted values are left alone.
     fn expand<'a>(
         &self,
         argument: Cow<'a, str>,
@@ -220,46 +202,36 @@ impl CommandLineRegex {
             .captures(input_data)
             .ok_or(ExpandError::RegexDoesNotMatchInputData)?;
 
-        let mut argument = argument;
+        let mut expanded = String::new();
         let mut modified_argument = false;
+        let mut rest = argument.as_ref();
 
-        let mut update_argument = |match_key, match_value| {
-            if argument.contains(match_key) {
-                argument = Cow::from(argument.replace(match_key, match_value));
+        while let Some(start) = rest.find('{') {
+            let (before, key_and_after) = rest.split_at(start);
+            expanded.push_str(before);
+
+            let key_len = key_and_after.find('}').map_or(1, |end| end + 1);
+            let value = self
+                .keys
+                .get(&key_and_after[..key_len])
+                .and_then(|&(group, transform)| Some((captures.get(group)?.as_str(), transform)));
+
+            if let Some((value, transform)) = value {
+                expanded.push_str(transform.map_or(value, |t| t.apply(value)));
                 modified_argument = true;
+                rest = &key_and_after[key_len..];
+            } else {
+                expanded.push('{');
+                rest = &key_and_after[1..];
             }
+        }
+
+        let argument = if modified_argument {
+            expanded.push_str(rest);
+            Cow::from(expanded)
+        } else {
+            argument
         };
-
-        // numbered capture groups
-        for (i, match_option) in captures.iter().enumerate() {
-            if let (Some(match_value), Some(match_key)) =
-                (match_option, self.numbered_group_match_keys.get(i))
-            {
-                // make {} have the same behavior as {0}
-                if i == 0 {
-                    update_argument("{}", match_value.as_str());
-                }
-                update_argument(match_key, match_value.as_str());
-            }
-        }
-
-        // path transforms of numbered capture groups
-        for (i, match_option) in captures.iter().enumerate() {
-            if let (Some(match_value), Some(path_transform_keys)) =
-                (match_option, self.numbered_group_path_transform_keys.get(i))
-            {
-                for (match_key, transform) in path_transform_keys {
-                    update_argument(match_key, transform.apply(match_value.as_str()));
-                }
-            }
-        }
-
-        // named capture groups
-        for (group_name, match_key) in self.named_group_to_match_key.iter() {
-            if let Some(match_value) = captures.name(group_name) {
-                update_argument(match_key, match_value.as_str());
-            }
-        }
 
         Ok(ExpandResult {
             argument,
