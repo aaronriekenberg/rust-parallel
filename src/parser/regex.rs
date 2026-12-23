@@ -14,6 +14,9 @@ pub struct ApplyRegexToArgumentsResult {
     pub modified_arguments: bool,
 }
 
+/// Used when replacement strings are given without a regex.
+const WHOLE_INPUT_REGEX: &str = "(?s)(.*)";
+
 pub struct RegexProcessor {
     command_line_regex: Option<CommandLineRegex>,
 }
@@ -25,7 +28,8 @@ impl RegexProcessor {
         let command_line_regex = match (auto_regex, &command_line_args.regex) {
             (Some(auto_regex), _) => Some(CommandLineRegex::new(&auto_regex.0)?),
             (_, Some(cla_regex)) => Some(CommandLineRegex::new(cla_regex)?),
-            _ => None,
+            _ => Some(CommandLineRegex::new(WHOLE_INPUT_REGEX)?)
+                .filter(|r| r.is_used_in(&command_line_args.command_and_initial_arguments)),
         };
 
         Ok(Arc::new(Self { command_line_regex }))
@@ -196,6 +200,14 @@ impl CommandLineRegex {
             numbered_group_path_transform_keys,
             named_group_to_match_key,
         })
+    }
+
+    fn is_used_in(&self, arguments: &[String]) -> bool {
+        let path_transform_keys = self.numbered_group_path_transform_keys.iter().flatten();
+        std::iter::once("{}")
+            .chain(self.numbered_group_match_keys.iter().map(String::as_str))
+            .chain(path_transform_keys.map(|(key, _)| key.as_str()))
+            .any(|key| arguments.iter().any(|argument| argument.contains(key)))
     }
 
     fn expand<'a>(

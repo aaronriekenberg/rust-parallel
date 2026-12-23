@@ -188,6 +188,26 @@ fn runs_echo_stdin_j1() {
 }
 
 #[test]
+fn runs_replacement_strings_from_stdin_j1() {
+    for (args, stdin, expected) in [
+        (vec!["echo", "{}", "x"], "a  b\nc\n", "a  b x\nc x\n"),
+        (vec!["echo", "{.}", "{/}"], "d/a b.txt\n", "d/a b a b.txt\n"),
+        (vec!["echo", "{1}-{0}"], "a b\n", "a b-a b\n"),
+        (vec!["-0", "echo", "[{}]"], "a\nb\0c\0", "[a\nb]\n[c]\n"),
+        (vec!["echo", "{x}"], "a  b\n", "{x} a b\n"),
+    ] {
+        rust_parallel()
+            .arg("-j1")
+            .args(args)
+            .write_stdin(stdin)
+            .assert()
+            .success()
+            .stdout(predicate::eq(expected))
+            .stderr(predicate::str::is_empty());
+    }
+}
+
+#[test]
 fn runs_file() {
     rust_parallel()
         .arg("-i")
