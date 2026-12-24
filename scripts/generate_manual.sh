@@ -150,6 +150,15 @@ head -100 /usr/share/dict/words | $RUST_PARALLEL md5 -s | head -10
 echo '```'
 
 echo '
+If the command contains `{}` or a path form such as `{.}`, the whole line replaces it as one argument instead:
+'
+
+echo '```
+$ echo "dir/my file.txt" | rust-parallel echo {} {.}'
+echo "dir/my file.txt" | $RUST_PARALLEL echo {} {.}
+echo '```'
+
+echo '
 ### Multiple input sources
 
 By default `rust-parallel` reads from stdin only. Use `-i` one or more times to choose the inputs:
